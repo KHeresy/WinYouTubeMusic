@@ -3,6 +3,7 @@ using System.IO;
 using System.Net.Http;
 using System.Runtime.InteropServices;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Interop;
@@ -345,7 +346,9 @@ namespace WinYouTubeMusic
                 YtmWebView.CoreWebView2.Settings.AreDefaultContextMenusEnabled = true;
                 YtmWebView.CoreWebView2.Settings.IsScriptEnabled = true;
                 YtmWebView.CoreWebView2.Settings.IsWebMessageEnabled = true;
-                YtmWebView.CoreWebView2.Settings.UserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36";
+                string dynamicUserAgent = GetDynamicChromeUserAgent();
+                YtmWebView.CoreWebView2.Settings.UserAgent = dynamicUserAgent;
+                LogWebView($"Configured dynamic UserAgent: {dynamicUserAgent}");
 
                 YtmWebView.CoreWebView2.WebMessageReceived += CoreWebView2_WebMessageReceived;
                 YtmWebView.NavigationCompleted += YtmWebView_NavigationCompleted;
@@ -512,6 +515,31 @@ namespace WinYouTubeMusic
         {
             LogWebView("BtnNextTaskbar_Click triggered");
             SendCommandToWeb("next");
+        }
+
+        private string GetDynamicChromeUserAgent()
+        {
+            try
+            {
+                string defaultUa = YtmWebView.CoreWebView2.Settings.UserAgent;
+                if (!string.IsNullOrWhiteSpace(defaultUa))
+                {
+                    // Remove Edg/..., Edge/..., and WebView2/... markers to present as standard Chrome matching actual Chromium engine
+                    string cleaned = Regex.Replace(defaultUa, @"\s+(Edg|Edge|WebView2)\/[\d\.]+", "", RegexOptions.IgnoreCase).Trim();
+                    return cleaned;
+                }
+
+                // Fallback: build from CoreWebView2 Environment BrowserVersionString
+                string browserVer = YtmWebView.CoreWebView2.Environment?.BrowserVersionString ?? "";
+                var match = Regex.Match(browserVer, @"\d+(\.\d+)+");
+                string ver = match.Success ? match.Value : "133.0.0.0";
+                return $"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{ver} Safari/537.36";
+            }
+            catch (Exception ex)
+            {
+                LogWebView("GetDynamicChromeUserAgent error: " + ex.Message);
+                return "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36";
+            }
         }
 
         private void LogWebView(string msg)
