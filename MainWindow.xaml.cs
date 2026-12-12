@@ -3,7 +3,6 @@ using System.IO;
 using System.Net.Http;
 using System.Runtime.InteropServices;
 using System.Text.Json;
-using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Interop;
@@ -21,6 +20,7 @@ namespace WinYouTubeMusic
         private SmtcService? _smtcService;
         private bool _isPlaying = false;
         private static bool _enableLog = false;
+        private readonly string _versionSuffix;
 
         private readonly HttpClient _httpClient = new HttpClient();
         private readonly object _artworkLock = new object();
@@ -56,6 +56,10 @@ namespace WinYouTubeMusic
         public MainWindow()
         {
             InitializeComponent();
+            Version version = GetType().Assembly.GetName().Version
+                ?? throw new InvalidOperationException("The application assembly version is not defined.");
+            _versionSuffix = $"v{version.Major}.{version.Minor}.{version.Build}";
+            Title = $"YouTube Music {_versionSuffix}";
 
             // Check command line args to enable log (default is OFF)
             ParseCommandLineArgs();
@@ -346,9 +350,7 @@ namespace WinYouTubeMusic
                 YtmWebView.CoreWebView2.Settings.AreDefaultContextMenusEnabled = true;
                 YtmWebView.CoreWebView2.Settings.IsScriptEnabled = true;
                 YtmWebView.CoreWebView2.Settings.IsWebMessageEnabled = true;
-                string dynamicUserAgent = GetDynamicChromeUserAgent();
-                YtmWebView.CoreWebView2.Settings.UserAgent = dynamicUserAgent;
-                LogWebView($"Configured dynamic UserAgent: {dynamicUserAgent}");
+                LogWebView($"Using default UserAgent: {YtmWebView.CoreWebView2.Settings.UserAgent}");
 
                 YtmWebView.CoreWebView2.WebMessageReceived += CoreWebView2_WebMessageReceived;
                 YtmWebView.NavigationCompleted += YtmWebView_NavigationCompleted;
@@ -409,11 +411,11 @@ namespace WinYouTubeMusic
 
                     if (!string.IsNullOrWhiteSpace(title))
                     {
-                        Title = $"{title} - {artist} | YouTube Music";
+                        Title = $"{title} - {artist} | YouTube Music {_versionSuffix}";
                     }
                     else
                     {
-                        Title = "YouTube Music";
+                        Title = $"YouTube Music {_versionSuffix}";
                     }
 
                     if (_smtcService != null)
@@ -517,30 +519,6 @@ namespace WinYouTubeMusic
             SendCommandToWeb("next");
         }
 
-        private string GetDynamicChromeUserAgent()
-        {
-            try
-            {
-                string defaultUa = YtmWebView.CoreWebView2.Settings.UserAgent;
-                if (!string.IsNullOrWhiteSpace(defaultUa))
-                {
-                    // Remove Edg/..., Edge/..., and WebView2/... markers to present as standard Chrome matching actual Chromium engine
-                    string cleaned = Regex.Replace(defaultUa, @"\s+(Edg|Edge|WebView2)\/[\d\.]+", "", RegexOptions.IgnoreCase).Trim();
-                    return cleaned;
-                }
-
-                // Fallback: build from CoreWebView2 Environment BrowserVersionString
-                string browserVer = YtmWebView.CoreWebView2.Environment?.BrowserVersionString ?? "";
-                var match = Regex.Match(browserVer, @"\d+(\.\d+)+");
-                string ver = match.Success ? match.Value : "133.0.0.0";
-                return $"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{ver} Safari/537.36";
-            }
-            catch (Exception ex)
-            {
-                LogWebView("GetDynamicChromeUserAgent error: " + ex.Message);
-                return "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36";
-            }
-        }
 
         private void LogWebView(string msg)
         {
