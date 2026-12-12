@@ -60,8 +60,52 @@ jobs:
         with:
           name: WinYouTubeMusic-win-x64
 
+      - name: Validate Scoop bucket token
+        shell: bash
+        env:
+          HERESYAPPS_TOKEN: ${{ secrets.HERESYAPPS_TOKEN }}
+        run: |
+          if [[ -z "$HERESYAPPS_TOKEN" ]]; then
+            echo "Set the HERESYAPPS_TOKEN Actions secret with write access to KHeresy/HeresyApps." >&2
+            exit 1
+          fi
+
+      - name: Checkout Scoop bucket
+        uses: actions/checkout@v5
+        with:
+          repository: KHeresy/HeresyApps
+          ref: main
+          token: ${{ secrets.HERESYAPPS_TOKEN }}
+          path: HeresyApps
+
       - name: Create Release
         uses: softprops/action-gh-release@v2
         with:
           files: WinYouTubeMusic-win-x64.zip
           generate_release_notes: true
+
+      - name: Update Scoop manifest
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+          RELEASE_REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          version="${RELEASE_TAG#v}"
+          url="https://github.com/${RELEASE_REPOSITORY}/releases/download/${RELEASE_TAG}/WinYouTubeMusic-win-x64.zip"
+          hash="$(sha256sum WinYouTubeMusic-win-x64.zip | cut -d ' ' -f 1)"
+
+          jq -n \
+            --arg version "$version" \
+            --arg url "$url" \
+            --arg hash "$hash" \
+            '{version: $version, description: "YouTube Music desktop application for Windows", homepage: "https://github.com/KHeresy/WinYouTubeMusic", license: "MIT", url: $url, hash: $hash, shortcuts: [["WinYouTubeMusic.exe", "YouTube Music"]]}' \
+            > HeresyApps/bucket/win-youtube-music.json
+
+          git -C HeresyApps config user.name "github-actions[bot]"
+          git -C HeresyApps config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git -C HeresyApps add bucket/win-youtube-music.json
+          if ! git -C HeresyApps diff --cached --quiet; then
+            git -C HeresyApps commit -m "Update WinYouTubeMusic to ${version}"
+            git -C HeresyApps push origin main
+          fi

@@ -65,6 +65,15 @@ dotnet run
 dotnet publish -c Release -r win-x64 --no-self-contained -o ./publish
 ```
 
+## 📦 Install with Scoop
+
+```powershell
+scoop bucket add heresyapps https://github.com/KHeresy/HeresyApps
+scoop install heresyapps/win-youtube-music
+```
+
+Scoop releases are updated automatically when a `v*` release is published. The workflow requires a `HERESYAPPS_TOKEN` Actions secret with Contents write access to `KHeresy/HeresyApps`. The app requires the .NET 10 Windows Desktop Runtime and Microsoft Edge WebView2 Runtime.
+
 ---
 
 ## 📄 License

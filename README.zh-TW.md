@@ -61,6 +61,15 @@ dotnet run
 dotnet publish -c Release -r win-x64 --no-self-contained -o ./publish
 ```
 
+## 📦 使用 Scoop 安裝
+
+```powershell
+scoop bucket add heresyapps https://github.com/KHeresy/HeresyApps
+scoop install heresyapps/win-youtube-music
+```
+
+發布 `v*` 版本時會自動更新 Scoop 套件；工作流程需要設定具備 `KHeresy/HeresyApps` Contents 寫入權限的 `HERESYAPPS_TOKEN` Actions secret。此應用程式需要 .NET 10 Windows Desktop Runtime 與 Microsoft Edge WebView2 Runtime。
+
 ---
 
 ## 📄 授權說明 (License)
