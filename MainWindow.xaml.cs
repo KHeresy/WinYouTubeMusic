@@ -437,9 +437,10 @@ namespace WinYouTubeMusic
                     {
                         string pTitle = pTitleEl.GetString() ?? "";
                         string pUrl = pUrlEl.GetString() ?? "";
+                        string pId = root.TryGetProperty("playlistId", out var pIdEl) ? pIdEl.GetString() ?? "" : "";
                         if (!string.IsNullOrWhiteSpace(pTitle) && !string.IsNullOrWhiteSpace(pUrl))
                         {
-                            JumpListService.AddPlaylist(pTitle, "播放清單", pUrl);
+                            JumpListService.AddPlaylist(pTitle, "播放清單", pUrl, pId);
                         }
                     }
 
@@ -478,9 +479,10 @@ namespace WinYouTubeMusic
                 {
                     string pTitle = root.GetProperty("playlistTitle").GetString() ?? "";
                     string pUrl = root.GetProperty("playlistUrl").GetString() ?? "";
+                    string pId = root.GetProperty("playlistId").GetString() ?? "";
                     if (!string.IsNullOrWhiteSpace(pTitle) && !string.IsNullOrWhiteSpace(pUrl))
                     {
-                        JumpListService.AddPlaylist(pTitle, "播放清單", pUrl);
+                        JumpListService.AddPlaylist(pTitle, "播放清單", pUrl, pId);
                     }
                 }
             }
@@ -541,6 +543,28 @@ namespace WinYouTubeMusic
     if (window.__ytmInjected) return;
     window.__ytmInjected = true;
 
+    let sidebarPlaylist = null;
+    document.addEventListener('click', function (event) {
+        const path = event.composedPath();
+        const playButton = path.find(node => node.localName === 'ytmusic-play-button-renderer');
+        const entry = path.find(node => node.localName === 'ytmusic-guide-entry-renderer');
+        if (!playButton) return;
+        if (!entry) {
+            sidebarPlaylist = null;
+            return;
+        }
+
+        const data = entry.data;
+        const id = data?.mouseOverButton?.musicPlayButtonRenderer?.playNavigationEndpoint?.watchPlaylistEndpoint?.playlistId;
+        const runs = data?.formattedTitle?.runs;
+        const title = Array.isArray(runs) ? runs.map(run => typeof run?.text === 'string' ? run.text : '').join('').trim() : '';
+        if (typeof id === 'string' && id) {
+            sidebarPlaylist = { id: id, title: title, path: window.location.pathname };
+        } else {
+            sidebarPlaylist = { id: '', title: '', path: window.location.pathname };
+        }
+    }, true);
+
     function getTrackAndPlaylistInfo() {
         let title = ''; let artist = ''; let album = ''; let artwork = ''; let isPlaying = false;
         if (navigator.mediaSession && navigator.mediaSession.metadata) {
@@ -561,6 +585,9 @@ namespace WinYouTubeMusic
         let videoId = '';
         let playlistId = '';
         let playlistTitle = '';
+        let collectionUrl = '';
+        const channelMatch = window.location.pathname.match(/^\/@([^/?]+)/);
+        const isChannelPage = !!channelMatch;
 
         try {
             const player = document.getElementById('movie_player') || (document.querySelector('ytmusic-player') && document.querySelector('ytmusic-player').player_);
@@ -583,26 +610,44 @@ namespace WinYouTubeMusic
             if (match) playlistId = match[1];
         }
 
-        try {
-            const queueHeader = document.querySelector('ytmusic-player-page #header .title') ||
-                                document.querySelector('ytmusic-queue-header-renderer .title') ||
-                                document.querySelector('.queue-title');
-            if (queueHeader && queueHeader.innerText) {
-                playlistTitle = queueHeader.innerText.trim();
+        if (sidebarPlaylist && (!sidebarPlaylist.id || playlistId === sidebarPlaylist.id) &&
+            (!isChannelPage || sidebarPlaylist.path === window.location.pathname)) {
+            playlistTitle = sidebarPlaylist.title;
+            if (sidebarPlaylist.id) collectionUrl = 'https://music.youtube.com/watch?list=' + encodeURIComponent(playlistId);
+        } else if (isChannelPage) {
+            const titleEl = document.querySelector('ytmusic-browse-header-renderer .title') ||
+                            document.querySelector('ytmusic-immersive-header-renderer .title') ||
+                            document.querySelector('ytmusic-responsive-header-renderer .title') ||
+                            document.querySelector('ytmusic-header-renderer .title');
+            const headerTitle = titleEl ? titleEl.innerText.trim() : '';
+            const pageTitle = document.title.replace(/\s*[-|]\s*YouTube Music\s*$/i, '').trim();
+            playlistTitle = headerTitle && headerTitle.toLowerCase() !== 'youtube music'
+                ? headerTitle
+                : pageTitle;
+            collectionUrl = window.location.href;
+        } else {
+            try {
+                const queueHeader = document.querySelector('ytmusic-player-page #header .title') ||
+                                    document.querySelector('ytmusic-queue-header-renderer .title') ||
+                                    document.querySelector('.queue-title');
+                if (queueHeader && queueHeader.innerText) {
+                    playlistTitle = queueHeader.innerText.trim();
+                }
+            } catch (e) {}
+
+            if (!playlistTitle && album) {
+                playlistTitle = album.trim();
             }
-        } catch (e) {}
 
-        if (!playlistTitle && album) {
-            playlistTitle = album.trim();
-        }
-
-        if (!playlistTitle) {
             try {
                 const albumLink = document.querySelector('ytmusic-player-bar .subtitle a[href*=""list=""]') ||
                                   document.querySelector('ytmusic-player-bar .subtitle a[href*=""browse/""]') ||
                                   document.querySelector('ytmusic-player-bar .byline a[href*=""browse/""]');
-                if (albumLink && albumLink.innerText) {
-                    playlistTitle = albumLink.innerText.trim();
+                if (albumLink) {
+                    collectionUrl = albumLink.href || '';
+                    if (!playlistTitle && albumLink.innerText) {
+                        playlistTitle = albumLink.innerText.trim();
+                    }
                 }
             } catch (e) {}
         }
@@ -614,8 +659,8 @@ namespace WinYouTubeMusic
             trackUrl = window.location.href;
         }
 
-        let playlistUrl = '';
-        if (playlistId) {
+        let playlistUrl = collectionUrl;
+        if (!playlistUrl && playlistId && !isChannelPage) {
             playlistUrl = 'https://music.youtube.com/watch?list=' + playlistId;
         }
 
@@ -633,23 +678,49 @@ namespace WinYouTubeMusic
         };
     }
 
+    let lastPlaylistKey = '';
+
     function checkPlaylistPage() {
         try {
-            if (window.location.pathname.includes('/playlist') && window.location.search.includes('list=')) {
-                const listMatch = window.location.search.match(/[?&]list=([^&]+)/);
-                const pId = listMatch ? listMatch[1] : '';
-                const titleEl = document.querySelector('ytmusic-responsive-header-renderer .title') ||
+            const path = window.location.pathname;
+            const listId = new URLSearchParams(window.location.search).get('list') || '';
+            const browseMatch = path.match(/^\/browse\/([^/?]+)/);
+            const channelMatch = path.match(/^\/@([^/?]+)/);
+            const isPlaylistPage = path.includes('/playlist') && listId;
+            const isBrowsePage = !!browseMatch;
+            const isChannelPage = !!channelMatch;
+            if (!isPlaylistPage && !isBrowsePage && !isChannelPage) {
+                lastPlaylistKey = '';
+                return;
+            }
+
+            const pId = listId || (browseMatch ? browseMatch[1] : '') || (channelMatch ? channelMatch[1] : '');
+            const key = `${path}?${pId}`;
+            if (!pId || key === lastPlaylistKey) return;
+
+            {
+                const titleEl = document.querySelector('ytmusic-browse-header-renderer .title') ||
+                                document.querySelector('ytmusic-immersive-header-renderer .title') ||
+                                document.querySelector('ytmusic-responsive-header-renderer .title') ||
                                 document.querySelector('ytmusic-header-renderer .title') ||
                                 document.querySelector('h1.title') ||
                                 document.querySelector('.title.ytmusic-detail-header-renderer');
-                const pTitle = titleEl ? titleEl.innerText.trim() : '';
-                if (pId && pTitle && window.chrome && window.chrome.webview) {
+                const headerTitle = titleEl ? titleEl.innerText.trim() : '';
+                const pageTitle = document.title.replace(/\s*[-|]\s*YouTube Music\s*$/i, '').trim();
+                const pTitle = headerTitle && headerTitle.toLowerCase() !== 'youtube music'
+                    ? headerTitle
+                    : pageTitle;
+                if (pTitle && pTitle.toLowerCase() !== 'youtube music' && window.chrome && window.chrome.webview) {
+                    const playlistUrl = isBrowsePage || isChannelPage
+                        ? window.location.href
+                        : 'https://music.youtube.com/watch?list=' + encodeURIComponent(pId);
                     window.chrome.webview.postMessage({
                         type: 'playlistDiscovered',
                         playlistId: pId,
                         playlistTitle: pTitle,
-                        playlistUrl: 'https://music.youtube.com/watch?list=' + pId
+                        playlistUrl: playlistUrl
                     });
+                    lastPlaylistKey = key;
                 }
             }
         } catch (e) {}

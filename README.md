@@ -65,6 +65,8 @@ dotnet run
 dotnet publish -c Release -r win-x64 --no-self-contained -o ./publish
 ```
 
+Run the playlist script regression tests from the project root with Node.js: `node --test Tests\youtube_music_inject.test.js`.
+
 ## 📦 Install with Scoop
 
 ```powershell
